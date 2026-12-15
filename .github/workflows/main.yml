@@ -1,0 +1,51 @@
+name: Sync and Filter Playlist
+
+on:
+  schedule:
+    - cron: '0 */6 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  filter:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Fetch upstream and filter 18+ channels
+        run: |
+          curl -fsSL "https://githubusercontent.com/Metroid2023/DaddyLiveHD/refs/heads/main/thedaddy.m3u8" -o raw.m3u8
+          python3 - << 'EOF'
+          with open("raw.m3u8", "r", encoding="utf-8", errors="ignore") as f:
+              lines = [l.rstrip("\r\n") for l in f]
+
+          out = []
+          i = 0
+          while i < len(lines):
+              line = lines[i]
+              if line.startswith("#EXTINF"):
+                  url = lines[i + 1] if i + 1 < len(lines) else ""
+                  if "18+" not in line.lower():
+                      out.append(line)
+                      if url:
+                          out.append(url)
+                  i += 2
+              else:
+                  if line.strip() and not line.startswith("http"):
+                      out.append(line)
+                  i += 1
+
+          with open("thedaddy.m3u8", "w", encoding="utf-8") as f:
+              f.write("\n".join(out) + "\n")
+          EOF
+          rm -f raw.m3u8
+
+      - name: Commit updated clean playlist
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@github.com"
+          git add thedaddy.m3u8
+          git diff --cached --quiet || git commit -m "chore: sync and filter 18+ channels"
+          git push
